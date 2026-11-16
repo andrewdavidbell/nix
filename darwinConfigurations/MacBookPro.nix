@@ -39,6 +39,9 @@ let
         # Note: Some casks require manual permission grants in System Settings:
         # - ghostty: Privacy & Security > App Management
         casks = [
+          # AnythingLLM desktop: not in nixpkgs (no attribute at all), so
+          # the cask is the only route. Version floats outside flake.lock.
+          "anythingllm"
           "ghostty"
           # AWS Kiro — work machine only (AWS-account-backed agentic IDE).
           "kiro"

@@ -47,6 +47,9 @@ let
           # Nix (pkgs._1password-cli).
           "1password"
           "anaconda"
+          # AnythingLLM desktop: not in nixpkgs (no attribute at all), so
+          # the cask is the only route. Version floats outside flake.lock.
+          "anythingllm"
           "claude"
           "comfy"
           "docker-desktop"

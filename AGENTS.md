@@ -652,6 +652,40 @@ No `forHermes` module in `agentic-config` yet — revisit if Hermes
 earns daily-driver status. See the "Deferred" section of that doc for
 what a nix module would need to solve.
 
+### AnythingLLM (local-first document chat)
+
+AnythingLLM is the `anythingllm` Homebrew cask on **all three machines**.
+There is no nixpkgs attribute at all (neither `anythingllm` nor
+`anything-llm`), so unlike Obsidian this is not a choice between two
+routes — the cask is the only one. The version floats outside
+`flake.lock`.
+
+**It does not belong in `agentic-config`, and not as a matter of taste:**
+that is a home-manager flake, and home-manager cannot install casks at
+all. Same split as Kiro — `agentic-config` owns agent *configuration*,
+this repo owns agent *packages*.
+
+The config is **not** nix-managed either, and the reason is worth
+knowing because AnythingLLM *does* have a file-based MCP config at
+`~/Library/Application Support/anythingllm-desktop/storage/plugins/anythingllm_mcp_servers.json`
+(the same `{ "mcpServers": { … } }` shape as Claude Code and Kiro), so it
+looks manageable. The app seeds that file itself on first boot and
+rewrites it on add/delete, while provider keys, workspaces and chat
+history sit in a SQLite DB and a `.env` beside it — one tree doing both
+declared config and runtime state, with no `include` directive to
+overlay into. Managing it would half-work: toggling a server does not
+write the file, so a managed copy leaves toggle functional while
+breaking add and delete.
+
+No in-app-updater conflict to guard against today — the shipped
+`app-update.yml` points electron-updater at the project template repo it
+was scaffolded from, not AnythingLLM's releases, so no Obsidian-style
+`updateDisabled` step is needed. Re-check it after a major version bump.
+
+Storage layout, the `STORAGE_DIR` non-escape-hatch, first-launch
+expectations, MCP wiring and uninstall live in
+`docs/anythingllm-setup.md`.
+
 ### Tester Configuration
 
 `homeConfigurations/tester.nix` mirrors `adbell.nix`. Both share the same git signing setup; git identity (name and email) is externalised to `~/.gitconfig.local` on each machine, and both import `agentic-config` and enable the same agent set (`claude`, `opencode` — Kiro is work-machine only).
