@@ -619,16 +619,25 @@ here — change them in `agentic-config` and bump the flake input.
   clone-and-symlink pattern for third-party skills live in
   `docs/skills.md`.
 - **Kiro** (`agents.kiro.enable`, work machine only) reads the same
-  `{ mcpServers = { … }; }` shape as Claude Code, so its
-  `~/.kiro/settings/mcp.json` renders the shared list verbatim; bespoke skills
-  are linked into `~/.kiro/skills/`. That file is a read-only store symlink, so
-  Kiro's MCP panel cannot toggle servers — use a per-project
-  `.kiro/settings/mcp.json`, which wins under Kiro's precedence order (agent
-  config > workspace > global). Reading the managed file works fine, and all
-  four servers connect from a GUI-launched Kiro — despite it not inheriting an
-  interactive shell, it resolves `uvx`/`npx`/`headroom` (verified 9 Sep 2026),
-  so no absolute store paths are needed. A restart is required after the file
-  first appears; reload-at-idle only covers edits to a file Kiro already tracks.
+  `{ mcpServers = { … }; }` shape as Claude Code; bespoke skills are linked
+  into `~/.kiro/skills/`. `~/.kiro/settings/mcp.json` is **seeded once and
+  then left writable** — not a store symlink — so Kiro's MCP panel can
+  toggle, add and delete servers normally. Nix writes an authoritative
+  `~/.kiro/settings/mcp.json.nix-baseline` beside it (a path Kiro does not
+  read) purely so the inevitable drift is diffable:
+  `diff ~/.kiro/settings/mcp.json{,.nix-baseline}`. All four servers connect
+  from a GUI-launched Kiro — despite it not inheriting an interactive shell,
+  it resolves `uvx`/`npx`/`headroom` (verified 9 Sep 2026), so no absolute
+  store paths are needed. A restart is required after the file first appears;
+  reload-at-idle only covers edits to a file Kiro already tracks.
+
+  **Do not restore the store symlink.** It was the original design, on the
+  theory that a per-project `.kiro/settings/mcp.json` supplied the writable
+  override slot. That is false in a **multi-root workspace**: with more than
+  one repo open, Kiro does not honour the workspace-level file, so the
+  read-only global was the only thing in play and all three panel operations
+  failed with no override available. Changed 18 Nov 2026. Opt out entirely
+  with `agents.kiro.seedMcp = false` if Kiro should own the file from scratch.
 
 ### Hermes (Nous Research desktop agent)
 
@@ -835,15 +844,26 @@ opposed to how to debug it). See `docs/patterns.md`.
   via `programs.git.includes`). Use this shape before adding a new
   tool's config to `xdg.configFile`.
 - **Per-project override (agent harnesses)** — the fallback when a tool
-  has no *global* writable slot, as Kiro does not. The project-scoped
-  config outranks the managed global, costs no rebuild, and is scoped to
-  one repo. Covers Kiro (`.kiro/settings/mcp.json`), opencode
-  (`opencode.json`) and Claude Code (`.mcp.json` +
-  `disabledMcpServers`), with a comparison table of merge granularity
-  and disable syntax. General rule: the overlay pattern works wherever a
-  tool separates declared config from runtime state, and fails wherever
-  one file does both — which is why Claude Code's `/mcp` toggle survives
-  being nix-managed and Kiro's does not.
+  has no *global* writable slot. The project-scoped config outranks the
+  managed global, costs no rebuild, and is scoped to one repo. Covers
+  Kiro (`.kiro/settings/mcp.json`), opencode (`opencode.json`) and
+  Claude Code (`.mcp.json` + `disabledMcpServers`), with a comparison
+  table of merge granularity and disable syntax. General rule: the
+  overlay pattern works wherever a tool separates declared config from
+  runtime state, and fails wherever one file does both — which is why
+  Claude Code's `/mcp` toggle survives being nix-managed.
+  **Caveat (18 Nov 2026):** this pattern is *not* load-bearing for Kiro
+  any more. Kiro ignores the workspace-level file in a multi-root
+  workspace, so it could not serve as Kiro's override slot; Kiro's global
+  `mcp.json` is seeded-and-writable instead. Treat per-project Kiro
+  config as useful only in a single-root workspace.
+- **Seed once, then hands off** — for a tool whose one config file holds
+  both declared config and runtime state, and which offers no `include`
+  directive to overlay into (so the writable-overlay pattern above
+  cannot apply). Nix writes the baseline on first activation via
+  `lib.hm.dag.entryAfter [ "linkGeneration" ]` and never touches it
+  again, plus a read-only `*.nix-baseline` sibling as the drift oracle.
+  Applied to Kiro's `~/.kiro/settings/mcp.json`. See `docs/patterns.md`.
 
 ## Agent onboarding
 

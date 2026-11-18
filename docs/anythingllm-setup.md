@@ -49,16 +49,27 @@ config and so looks manageable:
   slot to overlay into.
 
 So this is the "one tree does both declared config and runtime state"
-case from `docs/patterns.md`: the same shape that makes Kiro's MCP panel
+case from `docs/patterns.md`: the same shape that made Kiro's MCP panel
 inert against a managed file, and the same reason `~/.hermes/` is left
 alone in `docs/hermes-setup.md`. The trade-off isn't "it can't be
-managed" — it's "managing it costs you the UI".
+managed" — it's "managing it as a symlink costs you the UI".
 
 One nuance if that trade is ever revisited: **toggling** a server on and
 off does *not* write the file (`toggleServerStatus` only starts or kills
 the child process), so a managed `anythingllm_mcp_servers.json` would
 leave toggle working while breaking add and delete. That is a worse
-failure mode than Kiro's, not a better one — it half-works.
+failure mode than a symlinked Kiro, not a better one — it half-works.
+
+If it *is* revisited, the option to weigh is **seed once, then hands
+off** (`docs/patterns.md`) rather than a symlink — which is the route
+Kiro took on 18 Nov 2026, once its per-project escape hatch turned out
+not to be honoured in multi-root workspaces. Seeding would give a fresh
+machine the shared server list while leaving add, delete and toggle all
+working, at the cost of nix no longer being authoritative afterwards.
+The blocker here is narrower than Kiro's and worth checking first: the
+app **seeds the file itself on first boot**, so a nix seed would race
+it, and the surrounding SQLite DB holds provider keys that the JSON
+alone can't bootstrap. Kiro had neither problem.
 
 If AnythingLLM earns daily-driver status and a `forAnythingLLM` module
 in `agentic-config` starts to look worthwhile, note it would inherit

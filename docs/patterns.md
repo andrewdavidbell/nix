@@ -129,16 +129,27 @@ Applies to: **Kiro**, **opencode**, **Claude Code**.
 
 ### When to use
 
-The overlay pattern above needs a *global* writable slot. Some tools
-don't have one — Kiro's only MCP config paths are the global
-`~/.kiro/settings/mcp.json` (which we manage, so it's read-only) and a
-workspace file. When there's no global overlay, the project-scoped
-config is the escape hatch: it outranks the managed global everywhere
-it exists, costs no rebuild, and is scoped to the repo you're in.
+The overlay pattern above needs a *global* writable slot. When there's
+no global overlay, the project-scoped config is the escape hatch: it
+outranks the managed global everywhere it exists, costs no rebuild, and
+is scoped to the repo you're in.
 
 Reach for this when you want a server or skill off *here* but on
 elsewhere. For "off on this machine, always", stay declarative and
 change `agentic-config` instead.
+
+> **Kiro was the motivating case for this pattern and no longer is.**
+> Until 18 Nov 2026 the claim here was that Kiro's workspace file
+> supplied the override slot its read-only global lacked. That claim
+> was wrong in the configuration that matters: in a **multi-root
+> workspace** (more than one repo open), Kiro does not honour
+> `.kiro/settings/mcp.json` at all, so there was no override slot and
+> the managed global was the only input — leaving the MCP panel's
+> toggle, add *and* delete all broken with no way round it. Kiro's
+> global file is now seeded-and-writable (see **Seed once, then hands
+> off** below). Per-project Kiro config is still real, but only trust
+> it in a single-root workspace. The rest of this section stands for
+> opencode and Claude Code.
 
 ### Shape
 
@@ -150,7 +161,7 @@ them, project-first.
 
 | Harness | Project file | Merge granularity | Disable one server | Runtime toggle |
 | --- | --- | --- | --- | --- |
-| Kiro | `.kiro/settings/mcp.json` | whole server entry replaced | `"disabled": true` — restate `command`/`args` | **no** |
+| Kiro | `.kiro/settings/mcp.json` — **single-root workspaces only** | whole server entry replaced | `"disabled": true` — restate `command`/`args` | **yes** (global file is writable since 18 Nov 2026) |
 | opencode | `opencode.json(c)` in project root | deep, per-key | `{"mcp":{"<name>":{"enabled":false}}}` | no |
 | Claude Code | `.mcp.json` + `.claude/settings.json` | whole server entry replaced | `disabledMcpServers` in `.claude/settings.json` | **yes** — `/mcp` |
 
@@ -172,19 +183,25 @@ Three gotchas behind that table:
   is global < `local.jsonc` < project, so a project file beats the
   machine-local overlay, not the other way round.
 
-### Why Claude Code has a working UI toggle and Kiro doesn't
+### Why Claude Code's UI toggle survives being managed
 
 Not luck, and it's the generalisable rule here. Claude Code separates
 *declared config* (`~/.claude/settings.json`, which `agentic-config`
 manages as a store symlink) from *runtime state* (`~/.claude.json`,
 deliberately left writable) — and `/mcp` writes to the latter. Kiro
-collapses both roles into `~/.kiro/settings/mcp.json`, so managing that
-file declaratively necessarily costs the toggle.
+collapses both roles into `~/.kiro/settings/mcp.json`, which is why
+managing that file as a symlink cost the toggle, and why it isn't
+managed that way any more.
 
 **The overlay pattern works wherever a tool separates declared config
 from runtime state, and fails wherever one file does both.** Check
 which of the two you're dealing with before promising yourself a UI
-toggle will still work post-activation.
+toggle will still work post-activation. When one file does both, you
+have three honest choices and no fourth: give up the UI writes
+(symlink), give up nix authority after bootstrap (seed once, below), or
+give up the declaration entirely (AnythingLLM, Hermes). Rewriting the
+file on every activation is *not* a fourth choice — it leaves the UI
+apparently working while silently reverting at the next switch.
 
 ### Applying to other tools
 
@@ -211,3 +228,118 @@ tool, document it here rather than re-deriving it. Each entry:
    the tool lands on the pattern.
 3. Cross-links from the relevant `CLAUDE.md` section with a one-line
    pointer, so future Claude sessions notice the pattern exists.
+---
+
+## Seed once, then hands off
+
+Applies to: **Kiro**.
+
+### When to use
+
+The last resort before giving up on declaring a file at all. Use it when
+**all** of these hold:
+
+1. One config file holds both declared config and runtime state, so the
+   app writes to the very path you want to manage.
+2. The format has no `include` directive, so **managed base + writable
+   local overlay** cannot apply — there is nothing to layer under.
+3. There is no reliable per-project override either, so **per-project
+   override** cannot apply as the escape hatch.
+
+Kiro's `~/.kiro/settings/mcp.json` hits all three: the MCP panel writes
+it, the format is a flat `{ "mcpServers": … }` with no include, and the
+workspace-level file is ignored in a multi-root workspace.
+
+If only (1) and (2) hold and the app's UI writes are expendable, prefer
+the store symlink — it keeps nix authoritative. If you need neither the
+baseline nor the declaration, prefer unmanaging entirely (the
+AnythingLLM and Hermes route). This pattern is the middle option: nix
+gets a fresh machine to a correct starting state, then stands down.
+
+### Shape
+
+Two files. The live one is seeded and abandoned; the baseline stays
+managed as the drift oracle.
+
+```nix
+let
+  baseline = (pkgs.formats.json { }).generate "kiro-mcp.json" cfg.mcp.claudeShape;
+  target   = "${config.home.homeDirectory}/.kiro/settings/mcp.json";
+in {
+  # Read-only reference copy, at a path the app does not read.
+  home.file.".kiro/settings/mcp.json.nix-baseline".source = baseline;
+
+  home.activation.kiroMcpSeed = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    mcp="${target}"
+    if [ -L "$mcp" ]; then
+      case "$(readlink "$mcp")" in
+        /nix/store/*) $DRY_RUN_CMD rm -f $VERBOSE_ARG "$mcp" ;;
+      esac
+    fi
+    if [ ! -e "$mcp" ]; then
+      $DRY_RUN_CMD mkdir -p $VERBOSE_ARG "$(dirname "$mcp")"
+      $DRY_RUN_CMD install -m 0644 ${baseline} "$mcp"
+    fi
+  '';
+}
+```
+
+Four details that are each load-bearing:
+
+- **`entryAfter [ "linkGeneration" ]`, not `[ "writeBoundary" ]`.** This
+  is the one that bites. If the file *used* to be a `home.file` store
+  symlink, that symlink is still in place during `writeBoundary` and is
+  only removed by `linkGeneration`. Seeding early finds the path
+  occupied, skips, and then `linkGeneration` unlinks it — leaving no
+  file at all, and the app with no config. The existing
+  `opencodeLocalOverlay` uses `writeBoundary` and is safe only because
+  its target was never managed.
+- **`install -m 0644`, not `cp`.** `cp` from `/nix/store` copies the
+  store's read-only `0444` mode, which recreates the exact problem the
+  pattern exists to solve. A shell redirect (`cat … > "$f"`) also works
+  but can't be wrapped in `$DRY_RUN_CMD`.
+- **Clear a leftover store symlink explicitly.** `[ ! -e "$f" ]` is
+  false for a *dangling* symlink, so without the `readlink` guard the
+  `install` would follow the link and try to write into the store. The
+  `case` restricts this to `/nix/store/*` targets so a symlink the user
+  made themselves is left alone.
+- **Pretty-print the baseline** with `pkgs.formats.json`, never
+  `builtins.toJSON`. `toJSON` emits one line, which makes the drift
+  diff below a single useless "whole file changed" hunk. The seeded
+  file is also meant to be hand-edited.
+
+### Example: checking for drift
+
+Seeding is a one-shot, so later changes to `data/mcp-servers.nix` never
+reach an already-seeded machine. **This is the cost of the pattern, not
+a bug in it** — the point of the `*.nix-baseline` sibling is to make
+that cost visible on demand:
+
+```bash
+diff ~/.kiro/settings/mcp.json{,.nix-baseline}
+```
+
+Empty output means the live file still matches what nix would write.
+Any hunk is either a deliberate local change or an upstream addition
+this machine never received, and only you can tell which. To re-adopt
+the baseline wholesale, delete the live file and re-activate.
+
+Note the baseline tracks the flake input, so it only moves when
+`agentic-config` is bumped in `flake.lock` and activated — the diff is
+meaningful per generation, not per upstream commit.
+
+### Applying to other tools
+
+1. Confirm (1)–(3) above genuinely hold. If the format has *any*
+   include or import directive, use the writable-overlay pattern
+   instead — it keeps nix authoritative, which this does not.
+2. Pick a baseline path the app will not read. A `*.nix-baseline`
+   suffix next to the real file is discoverable, but verify the app
+   reads a specific filename rather than globbing the directory.
+3. Order the activation entry after `linkGeneration` if the path was
+   ever a `home.file` target, and handle the stale-symlink case.
+4. Give the machine an opt-out (`seedMcp = false` for Kiro) so a host
+   can decline the baseline without forking the module.
+5. Document the drift diff wherever the tool is described — an
+   undocumented seed is indistinguishable from a broken symlink to
+   whoever finds it next.

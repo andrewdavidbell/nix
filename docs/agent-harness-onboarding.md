@@ -82,8 +82,10 @@ add a harness-specific option upstream.
 Full table, gotchas and precedence rules live in `docs/patterns.md`
 under "Per-project override (agent harnesses)". The short version:
 
-**Kiro** — `.kiro/settings/mcp.json` in the project. No field merging,
-so restate `command`/`args`:
+**Kiro** — `.kiro/settings/mcp.json` in the project, but **only in a
+single-root workspace**; with more than one repo open Kiro ignores it
+(this is why its global file is seeded-and-writable instead — see
+"Runtime toggles" below). No field merging, so restate `command`/`args`:
 
 ```json
 { "mcpServers": { "context7": {
@@ -111,10 +113,29 @@ servers, so `disabledMcpServers` is the one that applies.
 
 ### Runtime toggles
 
-Only Claude Code has one that works: `/mcp` writes to `~/.claude.json`,
-which is deliberately left writable. Kiro's MCP panel writes to
-`~/.kiro/settings/mcp.json`, a read-only store symlink, so its toggles
-fail silently. opencode has no runtime toggle at all.
+**Claude Code** — `/mcp` writes to `~/.claude.json`, deliberately left
+writable. Works.
+
+**Kiro** — the MCP panel writes `~/.kiro/settings/mcp.json`. Since
+18 Nov 2026 that file is **seeded once by nix and then left writable**,
+so toggle, add and delete all work. It was a read-only store symlink
+before that, which made all three fail silently; the intended escape
+hatch (a per-project file) turned out not to be honoured in a
+multi-root workspace, so the global file had to become writable.
+
+The trade-off is drift — nix never updates the file after seeding, so
+new servers added to `data/mcp-servers.nix` won't appear on a machine
+that already has one. Check with:
+
+```bash
+diff ~/.kiro/settings/mcp.json{,.nix-baseline}
+```
+
+`mcp.json.nix-baseline` is the managed read-only copy of what nix would
+write; Kiro does not read it. To re-adopt it wholesale, delete
+`mcp.json` and re-activate.
+
+**opencode** — no runtime toggle at all.
 
 ---
 
@@ -188,9 +209,16 @@ skill per project — **untested here**, verify before relying on it.
    shape applies and the global file is purely declarative. Both are in
    `docs/patterns.md`.
 4. **Check whether one file holds both declared config and runtime
-   state.** If so, managing it declaratively will break the harness's
-   own UI toggles — decide that trade-off deliberately and write it
-   down. This is exactly the Kiro MCP situation.
+   state.** If so, a store symlink will break the harness's own UI
+   writes. You then have three options and no fourth: accept that
+   (symlink), seed the file once and stand down (`docs/patterns.md`,
+   "Seed once, then hands off"), or don't declare it at all
+   (AnythingLLM, Hermes). Rewriting it every activation is not an
+   option — it reverts the user's edits silently. Kiro is the worked
+   example: symlink first, seeded since 18 Nov 2026.
+   **Don't assume a per-project file rescues you** — verify it is
+   honoured in the workspace layout you actually use. Kiro's isn't,
+   once a second repo is open.
 5. **Write the module in `agentic-config`**, not here. Render
    `mcp.claudeShape` if the harness accepts the `{ mcpServers = … }`
    shape (Claude Code, LM Studio, omlx and Kiro all do); otherwise add

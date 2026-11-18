@@ -2,11 +2,11 @@
   "nodes": {
     "agentic-config": {
       "locked": {
-        "lastModified": 1788872281,
-        "narHash": "sha256-tmCpJLBVwbd0kUS50WLBM2/XR/2W/OwfnF79FyuCjXg=",
+        "lastModified": 1794992087,
+        "narHash": "sha256-kdFcsJkooGZauZ3RQDdm57neenvFacx80zzAJfWRgrA=",
         "owner": "andrewdavidbell",
         "repo": "agentic-config",
-        "rev": "3766b484f81936a11a80b11acc828908a7c27ebe",
+        "rev": "bbffd6f479ba20f55b998d4fad6f4cf6b847151c",
         "type": "github"
       },
       "original": {
