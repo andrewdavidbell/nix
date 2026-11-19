@@ -549,21 +549,80 @@ secret — safe in this public repo, but it only resolves under
 beside it was dropped from both on 13 Nov 2026. `pkgs.fluxcd` itself is still
 installed in both — the `flux` CLI is useful without those variables.
 
-### Terraform (tfenv)
+### Terraform and OpenTofu (tenv)
 
-Terraform goes through `pkgs.tfenv` in all three home configs rather than
-`pkgs.terraform`, so per-repo `.terraform-version` pins are honoured.
+Both go through `pkgs.tenv` ([tofuutils/tenv](https://tofuutils.github.io/tenv))
+in all three home configs rather than `pkgs.terraform` or `pkgs.opentofu`, so
+per-repo `.terraform-version` and `.opentofu-version` pins are honoured. tenv
+is the maintained successor to both tfenv and tofuenv; `tofuenv` is not in
+nixpkgs at all.
 
-**Not both.** `tfenv` ships its own `bin/terraform` shim, so adding
-`pkgs.terraform` alongside it makes the home-manager profile fail to build
-outright (`two given paths contain a conflicting subpath`). tfenv owns the
-`terraform` name; the binaries it manages are HashiCorp downloads under
-`~/.tfenv`, outside the flake lock and not reproducible from it.
+**This replaced `pkgs.tfenv` on 19 Nov 2026.** A client pinned OpenTofu
+**1.13.9** and nixpkgs 26.05 ships `opentofu` **1.11.14**, so `pkgs.opentofu`
+could not satisfy the pin. Two routes were rejected before landing on tenv:
 
-`TFENV_CONFIG_DIR` has to be set explicitly (it is, in `home.sessionVariables`):
-tfenv derives `TFENV_ROOT` from its shim's location, which under nix is a
-read-only store path, and `TFENV_CONFIG_DIR` defaults to `TFENV_ROOT` — so
-`tfenv install` would otherwise try to write versions into `/nix/store`.
+- **`pkgs.opentofu` alongside `tfenv`.** Those two genuinely *do* coexist
+  (tenv-style collisions don't apply — opentofu ships only `tofu`, tfenv only
+  `terraform`/`tfenv`), and it would have put `tofu` *inside* `flake.lock`.
+  Killed purely by the version: 1.11.14 < 1.13.9.
+- **`opentofu` from a second, unstable nixpkgs input.** Unstable has exactly
+  1.13.9, so this would have worked *today* and stayed flake-locked. Rejected
+  because it fixes one tofu version repo-wide: the next client bump, or a
+  second repo on a different version, means editing the flake. That is the
+  same trade already rejected for `pkgs.terraform`.
+
+**Not both — now a three-way conflict.** `tenv` ships its own `bin/terraform`,
+so `pkgs.tenv` + `pkgs.tfenv` and `pkgs.tenv` + `pkgs.terraform` both make the
+home-manager profile fail to build outright (`two given paths contain a
+conflicting subpath`). Verified empirically, not inferred. tenv claims **seven**
+names, which is a wider land-grab than tfenv's two — check against it before
+adding any of: `terraform`, `tofu`, `terragrunt`, `atmos`, `terramate`, `tf`,
+`tenv`. Nothing in this repo currently collides, but `pkgs.terragrunt` and
+`pkgs.atmos` would.
+
+**No `TFENV_CONFIG_DIR` equivalent is needed, and that's not an oversight.**
+tfenv derived `TFENV_ROOT` from its shim's location — a read-only store path
+under nix — which is why that variable had to be set explicitly. tenv resolves
+`TENV_ROOT` from `$HOME` (`~/.tenv`), so it never tries to write into
+`/nix/store`. Setting `TENV_ROOT` here would be redundant.
+
+`TENV_AUTO_INSTALL = "true"` *is* set, so a repo's pinned version is fetched on
+first use instead of erroring. This is the same bargain already accepted for
+kuberlr on `MacBookPro`: the first command in a new repo pauses to download. Drop
+it if you'd rather `tenv tf install` / `tenv tofu install` explicitly — without
+it, an unmet pin fails with a message naming the variable, so the failure is at
+least self-describing.
+
+**The shims exec `tenv` by name on `$PATH`**, not by absolute path. So `tofu`
+and `terraform` die with `Failure during tofu call : exec: "tenv": executable
+file not found in $PATH` if the nix profile isn't on `$PATH` — which reads like
+a broken `tofu` install and isn't. Hit this while testing by invoking the store
+path directly. Relevant to any wrapper or CI step that sanitises `$PATH`, and to
+`sudo` without `--set-home`-style preservation.
+
+**Cost, unchanged from tfenv:** the managed binaries are upstream downloads under
+`~/.tenv`, outside the flake lock and not reproducible from it. Only `tenv`
+itself (4.12.2) is pinned. `pkgs.cosign` is installed alongside to narrow that
+exposure — it is tenv's preferred verifier for OpenTofu downloads (Sigstore
+keyless); without it tenv prints `cosign executable not found, fallback to pgp
+check` and takes the weaker path. Terraform downloads verify via HashiCorp PGP
+either way, so cosign only helps the tofu side.
+
+#### Migrating a machine off tfenv
+
+`~/.tfenv` is now dead weight; tenv keeps its own versions in `~/.tenv` and
+shares nothing with it. Per machine, after `darwin-rebuild switch`:
+
+```bash
+rm -rf ~/.tfenv           # was empty on the M3; check before assuming
+tenv tofu install         # resolves .opentofu-version in the repo
+tenv tf install           # resolves .terraform-version
+```
+
+Existing Terraform repos need no change: tenv reads `.terraform-version` and
+`TFENV_TERRAFORM_VERSION`, so tfenv's per-repo pins carry over as-is. Confirm
+with `tenv tofu list` / `tenv tf list` and `which -a terraform tofu` (both
+should resolve into the nix profile, not `~/.tfenv/bin`).
 
 ### AI agents (`agentic-config`)
 

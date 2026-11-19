@@ -23,6 +23,11 @@ let
         homeDirectory = lib.mkForce homeDirectory;
         packages = [
           pkgs.awscli2
+          # tenv's preferred verifier for OpenTofu downloads (Sigstore
+          # keyless). Without it tenv prints "cosign executable not found" and
+          # falls back to the PGP check — still verified, but the weaker path,
+          # and these binaries arrive from outside flake.lock.
+          pkgs.cosign
           pkgs.gh
           # gcloud, plus the GKE auth plugin. Extra components must come from
           # this wrapper, never `gcloud components install`: the SDK is a
@@ -49,15 +54,24 @@ let
           pkgs.opencode
           pkgs.ruff
           pkgs.shellcheck
-          # Terraform version manager. Deliberately *not* alongside
-          # pkgs.terraform: tfenv ships its own bin/terraform shim, so the two
-          # collide on the same path and buildEnv refuses to build the profile
-          # ("two given paths contain a conflicting subpath"). tfenv owns the
-          # terraform name here, and versions come from `tfenv install` /
-          # per-repo .terraform-version files. Consequence: the terraform
-          # binaries themselves are HashiCorp downloads under ~/.tfenv, outside
-          # nix and not reproducible from the flake lock.
-          pkgs.tfenv
+          # Terraform *and* OpenTofu version manager (tofuutils/tenv), the
+          # maintained successor to tfenv and tofuenv. Replaced pkgs.tfenv on
+          # 19 Nov 2026 when a client pinned OpenTofu 1.13.9 — nixpkgs 26.05
+          # ships opentofu 1.11.14, so pkgs.opentofu cannot satisfy that pin.
+          #
+          # Deliberately *not* alongside pkgs.tfenv or pkgs.terraform: tenv
+          # ships its own bin/terraform, so they collide on that path and
+          # buildEnv refuses to build the profile ("two given paths contain a
+          # conflicting subpath"). tenv claims terraform, tofu, terragrunt,
+          # atmos, terramate and tf.
+          #
+          # Versions come from `tenv tf|tofu install` and per-repo
+          # .terraform-version / .opentofu-version files; it also reads tfenv's
+          # TFENV_TERRAFORM_VERSION, so existing Terraform repos are unchanged.
+          # Consequence, unchanged from tfenv: the binaries are upstream
+          # downloads under ~/.tenv, outside nix and not reproducible from the
+          # flake lock. Migration steps in AGENTS.md.
+          pkgs.tenv
           # Required by nvim-treesitter's `main` branch, which compiles parsers
           # at install time via the tree-sitter CLI (unlike `master`, which
           # shipped precompiled .so files).
@@ -73,11 +87,14 @@ let
         sessionVariables = {
           HOMEBREW_NO_ANALYTICS = 1;
           EDITOR = "nvim";
-          # tfenv derives TFENV_ROOT from where its shim lives, which under nix
-          # is a read-only store path, and TFENV_CONFIG_DIR defaults to
-          # TFENV_ROOT. Left unset, `tfenv install` tries to write versions into
-          # /nix/store and fails. Name a writable dir explicitly.
-          TFENV_CONFIG_DIR = "${homeDirectory}/.tfenv";
+          # tenv needs no TFENV_CONFIG_DIR equivalent: it resolves TENV_ROOT
+          # from $HOME (~/.tenv), not from its own shim's location, so unlike
+          # tfenv it never tries to write versions into /nix/store.
+          #
+          # Auto-install so a repo's pinned version is fetched on first use
+          # instead of erroring. Same bargain already accepted for kuberlr on
+          # MacBookPro: the first command in a new repo pauses to download.
+          TENV_AUTO_INSTALL = "true";
         };
       };
       xdg.configFile = {
