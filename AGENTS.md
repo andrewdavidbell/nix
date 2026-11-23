@@ -326,8 +326,13 @@ writable overlay slot, so there is no local-override file to reach for.
 
 ### AWS CLI
 
-`pkgs.awscli2` is installed via nix in both `adbell.nix` and `MacBookPro.nix`, but
-`~/.aws/config` is deliberately **not** managed by home-manager — it is a machine-local
+The AWS CLI is the `awscli` Homebrew **formula** on all three machines, replacing
+`pkgs.awscli2` (dropped 23 Nov 2026). The formula is declared in each darwin config's
+`brews`, so the version floats outside `flake.lock` (`brew bundle` upgrades it on
+activation); it is a bottled formula, not a build from source. Do not re-add
+`pkgs.awscli2` alongside it — two `aws` binaries on `$PATH` is exactly what this
+change removed. On the cleanup-`"none"` machines, `brew uninstall`/`autoremove` is
+still manual if the formula is ever dropped. `~/.aws/config` is deliberately **not** managed by home-manager — it is a machine-local
 file, created by hand on each machine (same handling as `~/.gitconfig.local`).
 
 The reason is that this repo is public and the SSO fields in `~/.aws/config` (AWS

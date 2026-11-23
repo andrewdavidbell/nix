@@ -827,7 +827,7 @@ ansible-galaxy collection list    # paths should all be /nix/store/…
 ```
 
 The same reasoning applies to every nix-installed Python application, not
-just ansible — `awscli2` and `opencode` have the same closed import path. The
+just ansible — `opencode` and any other nix-installed Python application have the same closed import path. The
 general signal is a tool whose documentation assumes it shares a
 system-wide `site-packages`. Under nix it never does.
 

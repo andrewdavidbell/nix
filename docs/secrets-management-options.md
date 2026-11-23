@@ -17,7 +17,7 @@ Current state, confirmed by exploration:
   `IdentityAgent`/`IdentityFile` pointing at a real key; keys are expected to
   exist unmanaged in `~/.ssh` and picked up by default ssh-agent lookup. This
   is standard practice, not a gap.
-- **AWS**: `awscli2` is installed (`MacBookPro.nix:20`), but `~/.aws/config`
+- **AWS**: `awscli` is installed as a Homebrew formula (`MacBookPro.nix` `brews`), but `~/.aws/config`
   and `~/.aws/credentials` are entirely unmanaged — no home-manager
   `xdg.configFile`/`home.file` entries. `examples/aws-config.example` is a
   copy-by-hand template (SSO profiles + a commented legacy IAM-key section),

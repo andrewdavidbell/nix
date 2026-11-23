@@ -35,6 +35,7 @@ let
           }
         ];
         brews = [
+          "awscli"
           "nvm"
           "omlx"
         ];

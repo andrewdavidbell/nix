@@ -22,7 +22,6 @@ let
         username = lib.mkForce username;
         homeDirectory = lib.mkForce homeDirectory;
         packages = [
-          pkgs.awscli2
           # tenv's preferred verifier for OpenTofu downloads (Sigstore
           # keyless). Without it tenv prints "cosign executable not found" and
           # falls back to the PGP check — still verified, but the weaker path,

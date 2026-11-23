@@ -33,6 +33,7 @@ let
         # nvm and omlx are not in nixpkgs, so they stay on Homebrew (matching
         # Andrews-MacBook-Pro-M3).
         brews = [
+          "awscli"
           "nvm"
           "omlx"
         ];

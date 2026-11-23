@@ -24,7 +24,6 @@ let
           # copies in ~/.ansible/collections shadow these and sit outside
           # flake.lock. See docs/troubleshooting.md.
           pkgs.ansible
-          pkgs.awscli2
           # tenv's preferred verifier for OpenTofu downloads (Sigstore
           # keyless). Without it tenv prints "cosign executable not found" and
           # falls back to the PGP check — still verified, but the weaker path,
