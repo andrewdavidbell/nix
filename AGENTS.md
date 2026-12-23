@@ -216,6 +216,88 @@ Updating the theme does not help: LYT Mode is abandoned at 1.9.1 (Jan 2024) and
 the installed copy is byte-identical to current `nickmilo/LYT-Mode@main`, bug
 included.
 
+### Discord
+
+Discord is the `discord` Homebrew cask on `Andrews-MacBook-Pro-M3` and the test
+VM, replacing `pkgs.discord` (dropped 23 Dec 2026). Not on `MacBookPro` — lean
+work profile, and it was never declared there.
+
+Like Obsidian and unlike AnythingLLM, there *is* a nixpkgs attribute, so this is
+a choice between two working routes. What nixpkgs does on darwin
+(`pkgs/applications/networking/instant-messengers/discord/darwin.nix`) is `undmg`
+the **official** `Discord.dmg` — the same artefact Homebrew fetches — `cp -r` the
+`.app` out of it, and wrap one binary:
+
+```nix
+cp -r "${desktopName}.app" $out/Applications
+makeWrapper "$out/Applications/Discord.app/Contents/MacOS/Discord" "$out/bin/Discord" \
+  --run ${lib.getExe disableBreakingUpdates} \
+```
+
+So, as with Obsidian, the nix route is not a rebuild and not a re-signed bundle.
+**Unlike Obsidian, the deciding factor is not cosmetic.**
+
+#### The forced-update wall, and why the nix mitigation doesn't fire
+
+Discord enforces client updates server-side: an outdated client is locked out of
+the app entirely, not merely nagged. nixpkgs knows this, which is what that
+`--run` is for — `disable-breaking-updates.py` writes
+`"SKIP_HOST_UPDATE": true` into
+`~/Library/Application Support/discord/settings.json` on each launch, so the
+pinned client keeps working.
+
+**That guard only runs when Discord is started via `$out/bin/Discord`.** Opening
+the app from Finder, Spotlight or the Dock execs
+`Discord.app/Contents/MacOS/Discord` directly and never touches the wrapper —
+which is how a GUI chat client is actually launched. Verified on the M3 before
+the switch: `settings.json` was last written 10 Oct 2025 and contained no
+`SKIP_HOST_UPDATE` key at all, so the mitigation had never once run. The nix
+route's answer to the forced-update wall was therefore not in effect, and
+clearing a lockout meant `nix flake update` on Discord's schedule rather than
+your own. At the switch, nixpkgs pinned **0.0.413** against the cask's
+**0.0.429**.
+
+**Migration check, per machine.** `SKIP_HOST_UPDATE` lives in unmanaged user
+state, so if a machine *did* ever launch through the wrapper the flag survives
+the switch and will stop the cask's Discord updating itself — the one thing the
+cask is here to do. The M3 was clean; check before assuming the VM is:
+
+```bash
+grep -c SKIP_HOST_UPDATE ~/Library/Application\ Support/discord/settings.json
+```
+
+Remove the key if present (Discord rewrites the rest of the file itself).
+
+#### Do not disable the updater here — the Obsidian rule is inverted
+
+The Obsidian section says to keep `"updateDisabled": true` because Homebrew owns
+the version there. **Do not carry that across.** The `discord` cask is marked
+`auto_updates`, and nix-darwin renders a plain string cask as `cask discord`
+with no `greedy` option (`homebrew.casks.*.greedy` defaults to
+`homebrew.greedyCasks`, unset in this repo). `brew bundle` skips auto-updating
+casks when upgrading, so despite `onActivation.upgrade = true` Homebrew installs
+Discord once and then leaves it alone; Discord's own updater keeps it current,
+which is the arrangement the forced-update wall demands. There is no stale-cask-
+metadata conflict of the kind Obsidian's `updateDisabled` exists to prevent.
+
+Setting `greedy = true` on this cask would re-create that fight — Homebrew would
+start overwriting a bundle the app also updates. Leave it off.
+
+#### Costs accepted
+
+- The version floats outside `flake.lock`, as with every cask here.
+- No `Discord` binary on `$PATH` — only the nix derivation wraps one. It was
+  never a useful CLI, and launching through it is what *failed* to happen above.
+- **The nixpkgs client mods are gone:** `withVencord`, `withEquicord`,
+  `withMoonlight` and `withOpenASAR` are `override` flags on the nix package
+  with no cask equivalent. None were enabled here, but this is the one real
+  reason to revert — reverting means restoring `pkgs.discord` to
+  `adbell.nix`/`tester.nix` and dropping the cask from both darwin configs, and
+  accepting the launch-path problem above.
+
+Nothing under `~/Library/Application Support/discord/` is nix-managed either
+way, so the switch was invisible to logins, servers and settings.
+
 ### Shell Environment
 
 The following shell configuration is captured in `homeConfigurations/adbell.nix`:

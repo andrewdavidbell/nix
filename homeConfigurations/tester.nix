@@ -28,7 +28,6 @@ let
           # falls back to the PGP check — still verified, but the weaker path,
           # and these binaries arrive from outside flake.lock.
           pkgs.cosign
-          pkgs.discord
           pkgs.ffmpeg
           pkgs.fluxcd
           pkgs.gh

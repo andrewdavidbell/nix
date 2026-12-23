@@ -53,6 +53,7 @@ let
           "anythingllm"
           "claude"
           "comfy"
+          "discord"
           "docker-desktop"
           "figma"
           "ghostty"
