@@ -44,6 +44,7 @@ let
           # AnythingLLM desktop: not in nixpkgs (no attribute at all), so
           # the cask is the only route. Version floats outside flake.lock.
           "anythingllm"
+          "brave-browser"
           "claude"
           "comfy"
           "discord"
