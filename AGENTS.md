@@ -1163,6 +1163,45 @@ rather than a halted activation — **per machine**. The test VM can't catch thi
 already past it is a useful oracle for the target versions. Full entry in
 `docs/troubleshooting.md`.
 
+### `brew outdated --cask --greedy` output cannot be read at face value
+
+**Symptom:** a cask audit shows apps months out of date — `brew outdated --cask`
+empty, but `--greedy` listing `little-snitch (6.3.3) != 7.0`,
+`claude (2.110.0…) != 20.10192.1…` and seven others, some gaps spanning major
+versions.
+
+**Neither reading is safe.** On the 31 Dec 2026 run the nine split three ways:
+three current, two genuinely behind, four undeterminable. `brew outdated --cask`
+compares the **Caskroom receipt**, not the installed bundle, and the receipt is
+written only when *Homebrew* installs. Two separate things break it: (1)
+`auto_updates` casks update themselves in place and never touch the receipt, so
+it freezes while `/Applications` moves on — plain `brew outdated --cask`
+excludes them for that reason and `--greedy` overrides the exclusion; (2)
+**installer-style casks** (`zoom`, `synology-drive`, `anaconda`, `logi-options+`
+ship `.pkg`/`.sh`/`(Installer)` artifacts — check `==> Artifacts` in
+`brew info --cask`) have no bundle Homebrew tracks at all, so the receipt is all
+it knows.
+
+Verified: Little Snitch's bundle was **7.0** against a 6.3.3 receipt and Claude's
+**20.10192.1** against 2.110.0 — both current, stale receipts, and Little Snitch
+crossed a *major* version on its own. But **`comfy` was genuinely four minor
+versions behind** (bundle 0.7.4 = receipt, available 1.4.0), and `zoom` had
+self-updated to 7.2.5 yet still trailed 7.3.0.
+
+**Verify, don't conclude:** `defaults read "/Applications/<App>.app/Contents/Info.plist" CFBundleShortVersionString`.
+Bundle ≥ available → current, stale receipt. Bundle **equal to the receipt** and
+behind available → the app has not self-updated; that one is real. Placeholder
+(`0.0.1`) or installer cask → `Info.plist` can't answer, check in-app. Note the
+artifact name in `brew info` often differs from the installed bundle
+(`Comfy Desktop.app` vs the installed `ComfyUI.app`), so an unresolved row means
+"look by hand", not "not installed".
+
+**Do not set `greedy = true` to fix the reporting** — it works only by having
+Homebrew overwrite a bundle the app also updates, the fight Obsidian's
+`updateDisabled` prevents and the Discord section declines. Full entry, with a
+sweep script, the three-way result table and an unexplained `vlc`
+counter-example, in `docs/troubleshooting.md`.
+
 ### A newly-wired agent appears to ignore its MCP servers and skills
 
 **Symptom:** agent wired, switch succeeded, files present and readable — agent

@@ -1272,6 +1272,140 @@ is declarative, nix-managed, applies everywhere, and composes if upstream
 later adds the guard itself — at the cost of depending on the plugin's
 internals, so leave the upstream line numbers in a comment for whoever revisits.
 
+## `brew outdated --cask --greedy` output cannot be read at face value
+
+### Symptom
+
+An audit of installed-vs-declared casks shows a pile of apps apparently months
+out of date. `brew outdated --cask` is empty, but adding `--greedy` produces
+something like this (`Andrews-MacBook-Pro-M3`, 31 Dec 2026):
+
+```
+1password     (8.12.46)     != 8.12.50
+anaconda      (2025.12-2)   != 2026.07-1
+claude        (2.110.0,dfb2ba67…) != 20.10192.1,b81958af…
+comfy         (0.7.4,260121uixerk9zk) != 1.4.0,2612235e8f4sqz4
+hermes-desktop (0.21.2,088d292d364f) != 1.1.2,rc.1
+little-snitch (6.3.3)       != 7.0
+logi-options+ (1.98.824948) != 3.0.1033034
+synology-drive (4.0.2,17889) != 4.0.4,17894
+zoom          (7.2.2.88465) != 7.3.0.93366
+```
+
+Some gaps look alarming — a major version (`little-snitch` 6 → 7), or what
+reads as eighteen major releases (`claude` 2.110.0 → 20.10192.1).
+
+**Neither "they're all behind" nor "they're all fine" is true.** On the run
+above the list split three ways: three apps current, two genuinely behind, four
+undeterminable. The flag's output is a list of *candidates to verify*, and
+nothing more.
+
+### What's actually happening
+
+`brew outdated --cask` compares the **Caskroom receipt** against the cask
+definition — not the installed application bundle. The receipt under
+`/opt/homebrew/Caskroom/<name>/<version>/` is written only when *Homebrew*
+performs the install. Two independent things make it uninformative here:
+
+**1. `auto_updates` casks update themselves and never touch the receipt.** The
+receipt freezes at whatever version Homebrew last laid down while the bundle in
+`/Applications` moves ahead, so the gap grows forever and never closes on its
+own. Plain `brew outdated --cask` excludes these casks for exactly that reason;
+`--greedy` overrides the exclusion, which is why it is the flag that produces
+the confusing list.
+
+**2. Installer-style casks have no bundle Homebrew tracks at all.** Check
+`brew info --cask <name>` under `==> Artifacts`: `zoom` ships
+`zoomusInstallerFull.pkg (Pkg)`, `synology-drive` a `.pkg`, `anaconda` a
+`.sh (Installer)`, `logi-options+` an `.app/Contents/MacOS/… (Installer)`.
+Homebrew runs the installer and the real application lands wherever the
+installer puts it, under a name Homebrew does not record. For these the receipt
+is the *only* thing Homebrew knows, and it says nothing about what is installed.
+
+Measured outcomes from the nine above:
+
+| Cask | Receipt | Bundle | Available | Verdict |
+|---|---|---|---|---|
+| `1password` | 8.12.46 | 8.12.50 | 8.12.50 | current; stale receipt |
+| `claude` | 2.110.0 | 20.10192.1 | 20.10192.1 | current; stale receipt |
+| `little-snitch` | 6.3.3 | 7.0 (build 8100) | 7.0 | current; stale receipt |
+| `comfy` | 0.7.4 | **0.7.4** | 1.4.0 | **genuinely behind** |
+| `zoom` | 7.2.2.88465 | **7.2.5** | 7.3.0.93366 | self-updated, still behind |
+| `hermes-desktop` | 0.21.2 | 0.0.1 | 1.1.2,rc.1 | undeterminable |
+| `anaconda` | 2025.12-2 | — | 2026.07-1 | installer cask; no bundle |
+| `synology-drive` | 4.0.2,17889 | — | 4.0.4,17894 | installer cask; no bundle |
+| `logi-options+` | 1.98.824948 | — | 3.0.1033034 | installer cask; no bundle |
+
+Notes on the awkward rows. **Little Snitch crossed a major version on its own**,
+so "major upgrades won't come through the app's own updater" is not a safe
+assumption. The **`claude`** jump is a versioning-scheme change, not eighteen
+releases. **`comfy`** is the one that matters: the bundle matches the receipt
+exactly, which is the signature of an app that has *not* self-updated — and the
+installed bundle is `ComfyUI.app`, not the `Comfy Desktop.app` the current cask
+declares, so the cask was renamed underneath it (the Caskroom also still holds a
+`comfyui → comfy` compatibility symlink, which makes `brew list --cask` report
+one install as two). **`hermes-desktop`** reports `0.0.1`, an unset-placeholder
+value common in Electron bundles, so `Info.plist` cannot answer for it — check
+in-app.
+
+This is the already-accepted cost of the cask route, recorded per-app in
+`AGENTS.md` as "the version floats outside `flake.lock`". The entry here is
+about the *reporting*, which is actively misleading in both directions.
+
+### Fix
+
+Verify against the bundle rather than the receipt:
+
+```bash
+defaults read "/Applications/Little Snitch.app/Contents/Info.plist" CFBundleShortVersionString
+```
+
+Sweep every greedy-outdated cask at once. Note the artifact name comes from
+`brew info` and frequently differs from the installed bundle name, so an
+unresolved row means "look by hand", not "not installed":
+
+```bash
+brew outdated --cask --greedy --verbose | awk '{print $1}' | while read -r c; do
+  name=$(brew info --cask "$c" 2>/dev/null | sed -n 's/ (App)$//p' | head -1)
+  app="/Applications/$name"
+  if [ -n "$name" ] && [ -d "$app" ]; then
+    bundle=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null)
+  else
+    bundle="(no tracked .app — installer cask or renamed bundle)"
+  fi
+  printf '%-16s receipt=%-26s bundle=%s\n' \
+    "$c" "$(ls "/opt/homebrew/Caskroom/$c" | head -1)" "$bundle"
+done
+```
+
+Read the result three ways:
+
+- **Bundle at or beyond "available"** → app is current, receipt is stale.
+  Nothing to do.
+- **Bundle equal to the receipt and behind "available"** → the app has not
+  self-updated. This is a real finding: `brew upgrade --cask <name>`, one cask
+  per `brew` process (see the lock-deadlock entry above).
+- **Unresolved, placeholder, or installer cask** → `Info.plist` cannot answer.
+  Check the app's own About window.
+
+### Prevention
+
+**Do not set `greedy = true` to make the reporting accurate.** It would, but
+only by having Homebrew overwrite a bundle the app also updates — recreating
+exactly the fight the Obsidian section of `AGENTS.md` keeps `updateDisabled` in
+place to prevent, and which the Discord section explicitly declines.
+
+**Never conclude from `--greedy` alone, in either direction.** The reflex to
+avoid is `brew upgrade --cask --greedy` across the whole list; the *opposite*
+reflex — "they're all just stale receipts" — is equally wrong, and is how
+`comfy` sat four minor versions behind unnoticed. Run the sweep.
+
+**Unexplained, left as an observation:** during the 31 Dec 2026 activation
+`brew bundle` *did* upgrade `vlc` (3.0.23 → 3.0.24) despite its `auto_updates`
+flag, while leaving all nine casks above at `Using`. The difference may be that
+`vlc` was newly added to the Brewfile that run rather than merely present — but
+that was not confirmed, so do not rely on either behaviour.
+
 ## Adding new entries
 
 When you hit a failure mode that took non-obvious diagnosis and you
