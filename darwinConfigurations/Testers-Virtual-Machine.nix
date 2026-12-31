@@ -52,6 +52,7 @@ let
           "figma"
           "ghostty"
           "idrive"
+          "imazing"
           "little-snitch"
           "logi-options+"
           "makemkv"
