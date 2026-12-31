@@ -843,11 +843,46 @@ expectations, MCP wiring and uninstall live in
 
 ### Tester Configuration
 
-`homeConfigurations/tester.nix` mirrors `adbell.nix`. Both share the same git signing setup; git identity (name and email) is externalised to `~/.gitconfig.local` on each machine, and both import `agentic-config` and enable the same agent set (`claude`, `opencode` — Kiro is work-machine only).
+**The VM is an on-demand bootstrap rehearsal, not a mirror of production, and
+not a sync target.** Demoted 31 Dec 2026. `homeConfigurations/tester.nix` still
+broadly tracks `adbell.nix` — same git signing setup, identity externalised to
+`~/.gitconfig.local`, same agent set (`claude`, `opencode`; Kiro is work-machine
+only) — but it is expected to lag, and a green VM activation is **not** evidence
+that a change is safe for production.
 
-Historically this was **not** true for agent config: `tester.nix` did not import `agentic-config` and rendered a static `opencode/opencode.jsonc` with no MCP servers, so the VM silently failed to exercise the MCP wiring it was supposed to be testing. Keep the agent enables in sync when changing either file — that gap is exactly what the VM exists to catch.
+**Do not restore the mirror-and-sync arrangement without reading this.** It ran
+from Feb to Dec 2026 and the history is unambiguous: of 59 commits touching
+`Testers-Virtual-Machine.nix` / `tester.nix`, **54 were sync commits** carried
+alongside a production change in the same commit. Of the 5 that touched the VM
+alone, not one caught a production problem — `e5c1f49` was a rename, `6d21ebe`
+and `cd854b7` *diverged* the VM from production, `1ff0a13` fixed a read-only
+`lazy-lock.json` bug the VM had and production didn't, and `a86ed68` ("Sync
+tester's `op://` refs with adbell") was the VM catching up. The VM never led.
 
-This allows the test VM to verify the full production configuration.
+Worse, it had already stopped testing the thing it was for: `tester.nix` did not
+import `agentic-config` and rendered a static `opencode/opencode.jsonc` with no
+MCP servers, so the MCP wiring went unexercised for months. That gap was closed
+by a production commit (`408538d`), not by the VM noticing.
+
+**Two divergences make "verifies production" false regardless.** Both are
+documented elsewhere in this file, and both are load-bearing, not incidental:
+
+- **`omlx` is excluded** from the VM (python@3.11 bottle vs Tahoe's libexpat), so
+  it cannot reproduce the dependency-closure or `brew bundle` lock failures —
+  precisely the ones that have halted real activations.
+- **`cleanup = "uninstall"`** against production's `"none"`. This *masks* stale-
+  root failures, so the VM is structurally blind to a class of fault that only
+  exists on the production machines.
+
+**What it is still good for, and it is the only thing that is:** proving the
+declared config is *complete from zero*. `cleanup = "uninstall"` makes the VM
+the one place the declared closure is shown to be **sufficient** rather than
+merely present — production's `"none"` accumulates undeclared cruft by design
+and can never demonstrate a from-scratch rebuild. Reach for the VM before
+onboarding a new machine, or when a change touches first-activation behaviour
+(`backupFileExtension` conflicts, a machine with no `~/.gitconfig.local`, no
+`~/.config/zsh/local.zsh`, no `~/.aws/config`). Expect to spend the first step
+syncing it up to production, because nothing keeps it current any more.
 
 ### Work Machine Configuration (`MacBookPro`)
 
@@ -967,7 +1002,20 @@ nix flake lock --update-input nixpkgs
 
 ### Testing Changes
 
-Use the test configurations (`Testers-Virtual-Machine` and `tester`) to verify changes before applying to production. The tester configuration is identical to production (see Tester Configuration above).
+The test VM is **not** a pre-flight check for ordinary changes — it has never
+caught one, and two structural divergences stop it from reproducing the failures
+that actually halt activations (see **Tester Configuration** above). Build
+locally instead; that catches evaluation errors, which is most of what a VM
+activation would have caught:
+
+```bash
+darwin-rebuild build --flake .#Andrews-MacBook-Pro-M3
+nix eval --json '.#darwinConfigurations.<host>.config.homebrew.casks'
+```
+
+Reach for the VM only for **from-zero** questions — a new-machine rehearsal, or a
+change to first-activation behaviour. It will be behind production when you do;
+sync it first.
 
 ```bash
 # Build and activate on the test VM (home-manager is included via darwin-rebuild)
@@ -1347,7 +1395,7 @@ When modifying this repository:
 4. **Document changes:** Update this file if you add new patterns or conventions
 5. **Preserve integration:** Maintain the darwin ↔ home-manager integration pattern
 6. **Keep organised:** Put shared configuration in modules, machine-specific config in darwinConfigurations, user-specific config in homeConfigurations
-7. **Sync darwin configurations:** Changes to the production darwin configuration should be applied to both `Andrews-MacBook-Pro-M3.nix` and `Testers-Virtual-Machine.nix` (the test VM verifies production) unless there is a specific reason to differ — document any intentional differences with comments. `MacBookPro.nix` is a deliberately leaner work-machine profile and is **not** a sync target; only apply shared changes to it where they fit the lean profile.
+7. **No mandatory darwin sync.** There is no sync target: each darwin config is edited on its own merits. `Andrews-MacBook-Pro-M3.nix` is the personal machine, `MacBookPro.nix` the deliberately leaner work profile, and `Testers-Virtual-Machine.nix` an on-demand bootstrap rehearsal that is expected to lag (see **Tester Configuration**). Apply a shared change to another machine when it fits that machine, not out of obligation — and still document intentional differences with comments. This replaced a rule requiring every production change to be mirrored into the test VM; that cost a second edit per change, created a silent-drift trap that fired at least once, and returned nothing over ~10.5 months.
 
 ## Technologies Used
 

@@ -235,12 +235,19 @@ skill per project — **untested here**, verify before relying on it.
 
 ### Sync obligations
 
-- `homeConfigurations/tester.nix` mirrors `adbell.nix`, including the
-  agent enables. The VM once silently failed to exercise the MCP wiring
-  it existed to test, because the agent config had drifted. Keep them
-  in step.
-- `MacBookPro.nix` is a deliberately lean work profile and is **not** a
-  sync target — apply shared changes there only where they fit.
+**There are none.** No config is a sync target; each is edited on its
+own merits.
+
+- `MacBookPro.nix` is a deliberately lean work profile — apply shared
+  changes there only where they fit.
+- `homeConfigurations/tester.nix` is expected to lag. The VM was
+  demoted from production mirror to on-demand bootstrap rehearsal on
+  31 Dec 2026; see **Tester Configuration** in `AGENTS.md` for the
+  evidence. Do not wire a new harness into `tester.nix` on the
+  assumption the VM will validate it — it once silently failed to
+  exercise the MCP wiring it existed to test, and that gap was closed
+  from the production side, not by the VM. Verify a new harness on the
+  machine that actually runs it.
 
 ---
 
