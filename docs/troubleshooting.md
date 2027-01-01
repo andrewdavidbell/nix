@@ -1314,7 +1314,17 @@ own. Plain `brew outdated --cask` excludes these casks for exactly that reason;
 `--greedy` overrides the exclusion, which is why it is the flag that produces
 the confusing list.
 
-**2. Installer-style casks have no bundle Homebrew tracks at all.** Check
+**2. The app's own updater only runs when the app launches.** An
+`auto_updates` cask that is installed and then never opened will sit at its
+install-time version indefinitely — the updater is in the app, so an unlaunched
+app never updates. This was `comfy`'s actual situation: installed 13 Oct 2025,
+`~/Library/Application Support/ComfyUI` untouched since that same day, and the
+`~/Library/Caches/comfyui-desktop-2-updater` cache never created. The receipt
+was not stale at all; the app genuinely was four minor versions behind, because
+it had never run. **Check the support directory's mtime and the updater cache
+before assuming a self-updating app has self-updated.**
+
+**3. Installer-style casks have no bundle Homebrew tracks at all.** Check
 `brew info --cask <name>` under `==> Artifacts`: `zoom` ships
 `zoomusInstallerFull.pkg (Pkg)`, `synology-drive` a `.pkg`, `anaconda` a
 `.sh (Installer)`, `logi-options+` an `.app/Contents/MacOS/… (Installer)`.
@@ -1344,7 +1354,10 @@ exactly, which is the signature of an app that has *not* self-updated — and th
 installed bundle is `ComfyUI.app`, not the `Comfy Desktop.app` the current cask
 declares, so the cask was renamed underneath it (the Caskroom also still holds a
 `comfyui → comfy` compatibility symlink, which makes `brew list --cask` report
-one install as two). **`hermes-desktop`** reports `0.0.1`, an unset-placeholder
+one install as two). **`comfy` was dropped from both darwin configs on
+1 Jan 2027** — it turned out never to have been launched since its Oct 2025
+install (see below), so the example here is historical; don't go looking for the
+cask. **`hermes-desktop`** reports `0.0.1`, an unset-placeholder
 value common in Electron bundles, so `Info.plist` cannot answer for it — check
 in-app.
 

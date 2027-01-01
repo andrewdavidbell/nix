@@ -46,7 +46,6 @@ let
           "anythingllm"
           "brave-browser"
           "claude"
-          "comfy"
           "discord"
           "docker-desktop"
           "figma"
